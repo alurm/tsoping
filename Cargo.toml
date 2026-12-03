@@ -1,0 +1,10 @@
+[package]
+name = "rewrite"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+roxmltree = "0.21.2"
+rusqlite = "0.43.0"
+ureq = "3.6.0"
