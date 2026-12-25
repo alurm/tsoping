@@ -1,6 +1,6 @@
-# Tsoping
+# Ṭsoping
 
-Tsoping is a tool that posts Telegram messages when YouTube channels upload videos.
+Ṭsoping is a tool that posts Telegram messages when YouTube channels upload videos.
 
 Its name is a portmanteau of "Tsoding", the nickname of a popular recreational programming streamer, and "ping". This tool was originally made to post on Telegram when Tsoding uploads a video on his channel.
 
