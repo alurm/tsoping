@@ -10,6 +10,13 @@ use jiff::Timestamp;
 use serde::{Deserialize, de::DeserializeOwned};
 use tokio::{sync::mpsc, time::timeout};
 
+const ABOUT: &str =
+    "Tsoping is a tool that posts Telegram messages when YouTube channels upload videos.";
+
+const USAGE: &str = "Usage:
+  tsoping                  Watch the channels and post new videos
+  tsoping post <video ID>  Post a video now, even if already posted";
+
 const FILES: &str = r#"Tsoping expects the following files to exist in the current directory:
 
 keys.toml: |
@@ -70,7 +77,7 @@ fn watch(channel: String, videos: mpsc::Sender<(String, Vec<feed::Video>)>) {
                     return;
                 }
             }
-            Err(e) => eprintln!("{channel}: couldn't fetch the feed: {e}"),
+            Err(e) => eprintln!("{channel}: couldn't read the feed: {e}"),
         }
         thread::sleep(CHECK_INTERVAL);
     }
@@ -88,16 +95,19 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), Box<dyn Error>> {
-    if let Some(argument) = env::args().nth(1) {
-        if argument == "-h" || argument == "--help" {
-            println!(
-                "Tsoping is a tool that posts Telegram messages when YouTube channels upload videos.\n"
-            );
-            println!("Usage: tsoping\n\n{FILES}");
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let post = match arguments[..] {
+        [] => None,
+        ["post", id] => Some(id),
+        ["-h" | "--help"] => {
+            println!("{ABOUT}\n\n{USAGE}\n\n{FILES}");
             return Ok(());
         }
-        return Err(format!("unexpected argument: {argument}. See --help.").into());
-    }
+        _ => {
+            return Err(format!("unexpected arguments: {}\n\n{USAGE}", arguments.join(" ")).into());
+        }
+    };
 
     let mut missing = vec!["keys.toml", "configuration.toml"];
     missing.retain(|path| !Path::new(path).exists());
@@ -127,6 +137,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let chat = telegram::find_chat(&client, chat)
         .await
         .map_err(|e| format!("couldn't find the chat: {e}"))?;
+    if let Some(id) = post {
+        let video = feed::fetch_video(id).map_err(|e| format!("couldn't get the video: {e}"))?;
+        // Not made from the video ID, or Telegram would ignore a repeated post.
+        let random_id = Timestamp::now().as_nanosecond() as i64;
+        telegram::send(&client, chat, &video, random_id).await?;
+        println!("{}: posted", video.link());
+        return Ok(());
+    }
+
     println!(
         "logged in, watching {} channels",
         configuration.channels.len()
@@ -144,7 +163,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
             if !db::is_pending(&db, &channel, &video.id, video.published)? {
                 continue;
             }
-            let link = format!("https://youtu.be/{}", video.id);
+            let link = video.link();
             let Some(random_id) = video.random_id() else {
                 eprintln!("{link}: unexpected video ID format");
                 continue;
@@ -153,7 +172,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
             // A failed video isn't marked as sent, so the next check retries it.
             match timeout(
                 SEND_TIMEOUT,
-                telegram::send(&client, chat, link.clone(), random_id),
+                telegram::send(&client, chat, &video, random_id),
             )
             .await
             {

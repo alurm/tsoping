@@ -4,7 +4,7 @@ use grammers_client::{Client, InvocationError, SenderPool, tl};
 use grammers_session::{Session, SessionData, storages::MemorySession, types::PeerRef};
 use rusqlite::Connection;
 
-use crate::{Keys, db};
+use crate::{Keys, db, feed::Video};
 
 /// Reuses the session token saved in the database, or logs in and saves a new one.
 pub async fn log_in(db: &Connection, keys: &Keys) -> Result<Client, Box<dyn Error>> {
@@ -47,43 +47,66 @@ pub async fn find_chat(
     Ok(chat.to_ref().await?.ok_or("no access hash")?)
 }
 
-/// Sends a link with a large preview, or without one if Telegram can't generate it.
+/// Sends the video's thumbnail, captioned with its title as a link. If Telegram can't get the
+/// thumbnail, sends just the caption, with a large link preview if possible.
 pub async fn send(
     client: &Client,
     peer: PeerRef,
-    link: String,
+    video: &Video,
     random_id: i64,
 ) -> Result<(), InvocationError> {
-    client
-        .invoke(&tl::functions::messages::SendMedia {
-            message: link.clone(),
-            media: tl::types::InputMediaWebPage {
+    let link = video.link();
+    let mut request = tl::functions::messages::SendMedia {
+        message: video.title.clone(),
+        entities: Some(vec![
+            tl::types::MessageEntityTextUrl {
+                offset: 0,
+                // Telegram counts in UTF-16 units.
+                length: video.title.encode_utf16().count() as i32,
+                url: link.clone(),
+            }
+            .into(),
+        ]),
+        media: tl::types::InputMediaPhotoExternal {
+            url: format!("https://i.ytimg.com/vi/{}/maxresdefault.jpg", video.id),
+            spoiler: false,
+            ttl_seconds: None,
+        }
+        .into(),
+        random_id,
+        peer: peer.into(),
+        silent: true,
+        background: false,
+        clear_draft: false,
+        noforwards: false,
+        update_stickersets_order: false,
+        invert_media: false,
+        allow_paid_floodskip: false,
+        reply_to: None,
+        reply_markup: None,
+        schedule_date: None,
+        schedule_repeat_period: None,
+        send_as: None,
+        quick_reply_shortcut: None,
+        effect: None,
+        allow_paid_stars: None,
+        suggested_post: None,
+    };
+    match client.invoke(&request).await {
+        Err(InvocationError::Rpc(e)) if e.code == 400 => {
+            eprintln!("{link}: couldn't send the thumbnail: {e}");
+            request.media = tl::types::InputMediaWebPage {
                 url: link,
                 force_large_media: true,
                 force_small_media: false,
                 optional: true,
             }
-            .into(),
-            random_id,
-            peer: peer.into(),
-            silent: true,
-            background: false,
-            clear_draft: false,
-            noforwards: false,
-            update_stickersets_order: false,
-            invert_media: false,
-            allow_paid_floodskip: false,
-            reply_to: None,
-            reply_markup: None,
-            entities: None,
-            schedule_date: None,
-            schedule_repeat_period: None,
-            send_as: None,
-            quick_reply_shortcut: None,
-            effect: None,
-            allow_paid_stars: None,
-            suggested_post: None,
-        })
-        .await?;
+            .into();
+            client.invoke(&request).await?;
+        }
+        result => {
+            result?;
+        }
+    }
     Ok(())
 }
