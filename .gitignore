@@ -1,6 +1,6 @@
 /target
 
-configuration.json
-keys.json
+configuration.toml
+keys.toml
 db.sqlite
 feed.xml

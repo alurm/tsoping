@@ -1,10 +1,17 @@
 [package]
-name = "rewrite"
+name = "tsoping"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
 [dependencies]
+base64 = "0.23.1"
+grammers-client = "0.12.0"
+grammers-session = { version = "0.12.0", default-features = false }
+jiff = "1.1.1"
 roxmltree = "0.21.2"
-rusqlite = "0.43.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.55.0", features = ["rt", "macros", "time", "sync"] }
+toml = "1.2.3"
 ureq = "3.6.0"
